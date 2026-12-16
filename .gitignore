@@ -1,6 +1,28 @@
-.env
-data
-node_modules
-dist
-yupic
-.git
+# Build outputs
+/yupic
+/dist
+node_modules/
+
+# Runtime data, private databases, uploads and secrets
+/data
+/.env
+*.db
+*.db-wal
+*.db-shm
+secret.key
+/backups/
+/uploads/
+/thumbnails/
+/temp/
+/branding/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Archives, logs and OS/editor files
+*.zip
+*.log
+.DS_Store
+Thumbs.db
