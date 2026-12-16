@@ -1,6 +1,13 @@
+.git
+.github
 .env
 data
 node_modules
 dist
 yupic
-.git
+tests
+__pycache__
+*.pyc
+*.zip
+*.log
+.DS_Store
