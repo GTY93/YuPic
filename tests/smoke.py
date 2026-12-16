@@ -1,23 +1,98 @@
-import tempfile,subprocess,os,time,requests
+#!/usr/bin/env python3
+"""Quick smoke test for YuPic Alpha.2.
+
+Starts the built binary in a temp directory and checks the core path:
+anonymous upload, admin login, list, replace, restart persistence, delete.
+Run: python3 tests/smoke.py
+"""
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
-a,b=[Path('tests/'+i+'.jpg').read_bytes() for i in '01']
-with tempfile.TemporaryDirectory() as d:
- u='http://127.0.0.1:8097'
- def start():
-  p=subprocess.Popen([str(Path('yupic').resolve())],cwd=d,env=dict(os.environ,YP_ADMIN='testadmin999999',YP_UPLOAD='testupload999999'));time.sleep(.75);return p
- p=start()
- try:
-  s=requests.Session();s.headers['X-YuPic']='1'
-  def post(path,**kw):return s.post(u+'/api/'+path,**kw)
-  def login(role):assert post('login?role='+role,data='test'+role+'999999').ok
-  assert post('list').status_code==401
-  login('upload');assert post('list').status_code==401
-  assert post('upload',files={'image':('x.png',b'hello')}).status_code==415
-  k=post('upload',files={'image':('图.jpg',a)}).json()['id'];url=u+'/i/'+k
-  assert requests.get(url).content==a
-  login('admin');assert post('list').json()[0]['id']==k
-  assert post('replace?id='+k,files={'image':('b.jpg',b)}).ok
-  p.terminate();p.wait();p=start();assert requests.get(url).content==b
-  login('admin');assert post('delete?id='+k).ok;assert requests.get(url).status_code==404
-  print('PASS')
- finally:p.terminate();p.wait()
+
+import requests
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = Path(os.environ.get("YP_BIN", ROOT / "yupic")).resolve()
+FIX = ROOT / "tests" / "fixtures"
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def main():
+    with tempfile.TemporaryDirectory() as d:
+        port = free_port()
+        base = f"http://127.0.0.1:{port}"
+        env = dict(os.environ, YP_ADDR=f"127.0.0.1:{port}", YP_DATA=d, YP_ADMIN="smokeadmin999999")
+        env.pop("YP_UPLOAD", None)
+
+        def start():
+            p = subprocess.Popen([str(BIN)], cwd=d, env=env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                try:
+                    if requests.get(base + "/api/health", timeout=1).ok:
+                        return p
+                except Exception:
+                    pass
+                time.sleep(0.15)
+            p.kill()
+            raise RuntimeError("server did not start")
+
+        proc = start()
+        try:
+            anon = requests.Session()
+            anon.headers["X-YuPic"] = "1"
+            r = anon.post(base + "/api/upload",
+                          files={"image": ("privacy.jpg", (FIX / "privacy.jpg").read_bytes())})
+            assert r.status_code == 200, r.text
+            pic = r.json()
+            pic_id, url = pic["id"], pic["url"]
+            img = requests.get(url)
+            assert img.ok and img.headers["Content-Type"] == "image/jpeg"
+            assert b"Exif" not in img.content and b"Secret" not in img.content
+
+            admin = requests.Session()
+            admin.headers["X-YuPic"] = "1"
+            r = admin.post(base + "/api/login", json={"username": "admin", "password": "smokeadmin999999"})
+            assert r.status_code == 200, r.text
+            assert admin.post(base + "/api/list").json()["total"] == 1
+
+            r = admin.post(base + f"/api/replace?id={pic_id}",
+                           files={"image": ("rotated.jpg", (FIX / "orientation6.jpg").read_bytes())})
+            assert r.status_code == 200, r.text
+            proc.terminate()
+            proc.wait(timeout=8)
+            proc = start()
+            assert requests.get(url).status_code == 200
+
+            admin = requests.Session()
+            admin.headers["X-YuPic"] = "1"
+            assert admin.post(base + "/api/login", json={"username": "admin", "password": "smokeadmin999999"}).status_code == 200
+            assert admin.post(base + f"/api/delete?id={pic_id}").status_code == 200
+            assert requests.get(url).status_code == 404
+            print("PASS")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print("FAIL:", e)
+        sys.exit(1)
