@@ -11,45 +11,166 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GORACE: halt_on_error=1
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build Docker image
-        run: docker build -t yupic:test .
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
 
-      - name: Start container
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Frontend typecheck
+        run: npm run typecheck
+
+      - name: Frontend build
+        run: npm run build
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install libvips and test dependencies
         run: |
-          docker run -d \
-            --name yupic-test \
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvips-tools python3-requests python3-pil
+          vips --version
+          vips -l | grep -E "heifload|webpload"
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go unit tests with race detector
+        run: go test -race ./...
+
+      - name: Build race-instrumented Go binary for E2E and integration
+        run: CGO_ENABLED=1 go build -race -buildvcs=false -o yupic .
+
+      - name: Start local server for frontend E2E
+        run: |
+          mkdir -p /tmp/yp-frontend-data
+          YP_DATA=/tmp/yp-frontend-data YP_ADDR=127.0.0.1:8098 \
+            YP_ADMIN=frontendtestpassword123 ./yupic >/tmp/yp-frontend.log 2>&1 &
+          echo $! >/tmp/yp-frontend.pid
+          curl --retry 30 --retry-delay 1 --retry-connrefused -sf http://127.0.0.1:8098/api/health
+
+      - name: Frontend E2E (real Chromium)
+        env:
+          BASE_URL: http://127.0.0.1:8098
+          YP_ADMIN_PASSWORD: frontendtestpassword123
+        run: |
+          python3 -m venv /tmp/yp-e2e-venv
+          /tmp/yp-e2e-venv/bin/pip install --quiet playwright requests pillow
+          sudo /tmp/yp-e2e-venv/bin/playwright install-deps chromium
+          /tmp/yp-e2e-venv/bin/playwright install chromium
+          /tmp/yp-e2e-venv/bin/python tests/frontend_e2e.py
+
+      - name: Stop local server
+        if: always()
+        run: kill "$(cat /tmp/yp-frontend.pid 2>/dev/null)" 2>/dev/null || true
+
+      - name: Smoke test
+        run: python3 tests/smoke.py
+
+      - name: Integration tests
+        run: python3 tests/integration.py
+
+      - name: Build Docker image
+        run: docker build --pull -t yupic:ci .
+
+      - name: Verify image contract (non-root 1000, /app/data, port 8097, libvips codecs)
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh yupic:ci -c '
+            set -eu
+            [ "$(id -u)" = "1000" ] && [ "$(id -g)" = "1000" ]
+            test -d /app/data
+            test -x /app/yupic
+            vips --version
+            vips -l | grep -q heifload
+            vips -l | grep -q webpload
+            vips -l | grep -q webpsave
+          '
+          docker inspect yupic:ci --format 'User={{json .Config.User}} Ports={{json .Config.ExposedPorts}}'
+
+      - name: Verify HEIC/AVIF/WebP decoding inside image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh \
+            -v "$PWD/tests/fixtures:/fixtures:ro" \
+            yupic:ci -c '
+              set -eu
+              for f in sample.heic sample.avif alpha.webp anim.webp alpha.png privacy.jpg; do
+                vips copy "/fixtures/$f" "/tmp/${f}.jpg[Q=80,strip]"
+                test -s "/tmp/${f}.jpg"
+              done
+              echo "vips decode OK for HEIC/AVIF/WebP/PNG/JPEG"
+            '
+
+      - name: Start Docker container
+        run: |
+          docker volume create yupic-ci-data
+          docker run -d --name yupic-ci \
             -p 127.0.0.1:8097:8097 \
-            -e YP_ADMIN="$(openssl rand -hex 24)" \
-            -e YP_UPLOAD="$(openssl rand -hex 24)" \
-            yupic:test
+            -v yupic-ci-data:/app/data \
+            -e YP_ADMIN="citestadminpassword" \
+            yupic:ci
 
-      - name: Wait for startup
-        run: sleep 10
-
-      - name: Health check
+      - name: Wait for container health
         run: |
           curl --fail --show-error \
-            --retry 20 \
-            --retry-all-errors \
-            --retry-delay 3 \
-            --connect-timeout 3 \
-            --max-time 5 \
+            --retry 30 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 3 --max-time 5 \
             http://127.0.0.1:8097/api/health
 
-      - name: Container diagnostics
-        if: always()
+      - name: Docker functional upload/login test
+        env:
+          BASE_URL: http://127.0.0.1:8097
+          YP_ADMIN_PASSWORD: citestadminpassword
+        run: python3 tests/docker_smoke.py smoke --state /tmp/yupic-docker-state.json
+
+      - name: Container diagnostics on failure
+        if: failure()
         run: |
           docker ps -a
-          docker inspect --format='{{json .State}}' yupic-test
-          docker logs yupic-test
+          docker logs yupic-ci || true
+
+      - name: Recreate container with same data volume
+        run: |
+          docker rm -f yupic-ci
+          docker run -d --name yupic-ci \
+            -p 127.0.0.1:8097:8097 \
+            -v yupic-ci-data:/app/data \
+            -e YP_ADMIN="citestadminpassword" \
+            yupic:ci
+
+      - name: Wait for recreated container
+        run: |
+          curl --fail --show-error \
+            --retry 30 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 3 --max-time 5 \
+            http://127.0.0.1:8097/api/health
+
+      - name: Docker persistence verification
+        env:
+          BASE_URL: http://127.0.0.1:8097
+          YP_ADMIN_PASSWORD: citestadminpassword
+        run: python3 tests/docker_smoke.py verify /tmp/yupic-docker-state.json
 
       - name: Cleanup
         if: always()
-        run: docker rm -f yupic-test || true
+        run: |
+          docker rm -f yupic-ci || true
+          docker volume rm yupic-ci-data || true

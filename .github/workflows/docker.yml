@@ -1,31 +1,176 @@
 name: YuPic Docker
 
+# Publishing is deliberately manual-only. No workflow_run trigger is used, so
+# untrusted pull-request/fork code can never obtain packages:write or run in
+# this workflow. The verify job has read-only permissions; only the protected
+# publish job can push the fixed Alpha.2 tag after verifying the exact main
+# commit already passed the full push CI workflow.
 on:
   workflow_dispatch:
+    inputs:
+      confirm_publish:
+        description: "确认发布 ghcr.io/gty93/yupic:1.0.0-alpha.2（仅当当前 main 提交已通过完整 CI 时生效）"
+        type: boolean
+        default: false
 
-permissions:
-  contents: read
-  packages: write
+permissions: {}
+
+concurrency:
+  group: yupic-publish-alpha2
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/gty93/yupic
+  TAG: 1.0.0-alpha.2
 
 jobs:
-  publish:
+  verify:
+    name: Verify main commit and image
+    if: github.ref == 'refs/heads/main' && inputs.confirm_publish == true
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Build Docker image
+      - name: Require manual confirmation, current main tip and successful push CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
         run: |
-          docker build -t ghcr.io/gty93/yupic:1.0.0-alpha.1.1 .
+          set -euo pipefail
+          if [ "${{ inputs.confirm_publish }}" != "true" ]; then
+            echo "Refusing: confirm_publish must be true"
+            exit 1
+          fi
+          main_sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)
+          if [ "$main_sha" != "$SHA" ]; then
+            echo "Refusing: workflow_dispatch SHA $SHA is not the current main tip $main_sha"
+            exit 1
+          fi
+          runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${SHA}&per_page=20")
+          run_id=$(printf '%s' "$runs" | jq -r --arg sha "$SHA" \
+            '[.workflow_runs[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main" and .status == "completed" and .conclusion == "success")][0].id // empty')
+          if [ -z "$run_id" ]; then
+            echo "Refusing: no successful push YuPic CI run found for current main commit $SHA"
+            exit 1
+          fi
+          echo "Verified main commit $SHA passed YuPic CI push run $run_id"
+
+      - name: Checkout exact verified commit without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --pull -t "$IMAGE:$TAG" -t yupic:verify .
+
+      - name: Verify image contract (non-root 1000:1000, port 8097, /app/data, listen address, codecs)
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh yupic:verify -c '
+            set -eu
+            [ "$(id -u)" = "1000" ] && [ "$(id -g)" = "1000" ]
+            test -d /app/data
+            test -x /app/yupic
+            vips --version
+            vips -l | grep -q heifload
+            vips -l | grep -q webpload
+            vips -l | grep -q webpsave
+          '
+          docker inspect yupic:verify --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -qx 'YP_ADDR=0.0.0.0:8097'
+          docker inspect yupic:verify --format 'User={{json .Config.User}} Entrypoint={{json .Config.Entrypoint}} Ports={{json .Config.ExposedPorts}}'
+          test "$TAG" = "1.0.0-alpha.2"
+
+      - name: Verify container really listens on 8097
+        run: |
+          set -euo pipefail
+          cid=$(docker run -d --name yupic-verify -p 127.0.0.1:18097:8097 -e YP_ADMIN="verify-only-password-123" yupic:verify)
+          cleanup() { docker rm -f yupic-verify >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          curl --fail --show-error --retry 30 --retry-all-errors --retry-delay 1 \
+            --connect-timeout 2 --max-time 5 http://127.0.0.1:18097/api/health
+          docker logs yupic-verify 2>&1 | grep -q '监听 0.0.0.0:8097'
+
+      - name: Verify HEIC/AVIF/WebP decoding inside image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh \
+            -v "$PWD/tests/fixtures:/fixtures:ro" \
+            yupic:verify -c '
+              set -eu
+              for f in sample.heic sample.avif alpha.webp anim.webp alpha.png privacy.jpg; do
+                vips copy "/fixtures/$f" "/tmp/${f}.jpg[Q=80,strip]"
+                test -s "/tmp/${f}.jpg"
+              done
+              echo "vips decode OK for HEIC/AVIF/WebP/PNG/JPEG"
+            '
+
+      - name: Export verified image for publish job
+        run: |
+          set -euo pipefail
+          docker save "$IMAGE:$TAG" | gzip -1 > /tmp/yupic-image.tar.gz
+          ls -lh /tmp/yupic-image.tar.gz
+
+      - name: Upload verified image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yupic-alpha2-image
+          path: /tmp/yupic-image.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Publish fixed Alpha.2 image
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.confirm_publish == true
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - name: Download verified image
+        uses: actions/download-artifact@v4
+        with:
+          name: yupic-alpha2-image
+          path: /tmp
+
+      - name: Load verified image
+        run: docker load -i /tmp/yupic-image.tar.gz
 
       - name: Login to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Publish Docker image
+      - name: Refuse to overwrite an existing Alpha.2 image
         run: |
-          docker push ghcr.io/gty93/yupic:1.0.0-alpha.1.1
+          set -euo pipefail
+          if docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            echo "Refusing to overwrite existing $IMAGE:$TAG"
+            exit 1
+          fi
+          echo "$IMAGE:$TAG does not exist yet"
+
+      - name: Push fixed tag (never latest)
+        id: push
+        run: |
+          set -euo pipefail
+          test "$TAG" = "1.0.0-alpha.2"
+          docker push "$IMAGE:$TAG"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published $IMAGE:$TAG@$digest"
+
+      - name: Record commit and image digest
+        run: |
+          set -euo pipefail
+          {
+            echo "## YuPic Alpha.2 Docker publish"
+            echo ""
+            echo "- Commit: \`${{ github.sha }}\` (verified current main tip with successful push CI)"
+            echo "- Trigger: manual workflow_dispatch (confirm_publish=true)"
+            echo "- Published image: \`${{ env.IMAGE }}:${{ env.TAG }}@${{ steps.push.outputs.digest }}\`"
+            echo "- No \`latest\` tag was pushed."
+          } >> "$GITHUB_STEP_SUMMARY"
