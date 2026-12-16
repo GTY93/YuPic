@@ -20,3 +20,27 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t yupic:test .
+
+      - name: Start container
+        run: |
+          docker run -d \
+            --name yupic-test \
+            -p 127.0.0.1:8097:8097 \
+            -e YP_ADMIN="$(openssl rand -hex 24)" \
+            -e YP_UPLOAD="$(openssl rand -hex 24)" \
+            yupic:test
+
+      - name: Health check
+        run: |
+          curl --fail --retry 15 \
+            --retry-delay 2 \
+            --retry-connrefused \
+            http://127.0.0.1:8097/api/health
+
+      - name: Container logs
+        if: failure()
+        run: docker logs yupic-test
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f yupic-test || true
