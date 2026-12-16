@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const Version = "1.0.0-alpha.2.1"
+const Version = "1.0.0-alpha.2.2"
 
 var (
 	idRe       = regexp.MustCompile(`^[A-Za-z0-9_-]{6,80}$`)

@@ -215,7 +215,7 @@ def test_main():
         base = srv.base
         try:
             h = requests.get(base + "/api/health").json()
-            assert h["ok"] and h["version"] == "1.0.0-alpha.2.1", h
+            assert h["ok"] and h["version"] == "1.0.0-alpha.2.2", h
             site = requests.get(base + "/api/site").json()
             assert site["publicUpload"] is True and site["maxSizeMB"] == 20 and site["maxFiles"] == 30 and site["maxConcurrency"] == 3
             # Static front and security headers
@@ -566,6 +566,11 @@ def test_main():
             raw_settings = con.execute("SELECT value FROM settings WHERE key='config'").fetchone()[0]
             con.close()
             assert "SuperSecretR2Key123" not in raw_settings, "R2 secret stored in plaintext"
+            for domain in ("", "https://images.example.org"):
+                ui = {k: sview[k] for k in ("r2AccountId", "r2AccessKeyId", "r2Bucket", "r2Endpoint", "r2Prefix")}
+                ui["r2PublicDomain"] = domain
+                r = admin.post(base + "/api/r2/test", json=ui)
+                assert r.status_code == 200, r.text
             r = admin.post(base + "/api/r2/test", json={})
             assert r.status_code == 200, r.text
             admin.post(base + "/api/settings/save", json={"defaultStorage": "r2"})

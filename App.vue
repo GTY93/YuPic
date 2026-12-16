@@ -9,7 +9,7 @@ import AdminPanel from './components/AdminPanel.vue'
 
 const defaultSite: SiteConfig = {
   ok: true,
-  version: '1.0.0-alpha.2.1',
+  version: '1.0.0-alpha.2.2',
   siteName: 'YuPic',
   siteSubtitle: '宇见图床',
   siteLogo: '/icons/logo.png',

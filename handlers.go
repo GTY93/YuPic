@@ -1589,6 +1589,7 @@ func (a *App) handleR2Test(w http.ResponseWriter, r *http.Request) {
 		R2SecretKey   *string `json:"r2SecretKey"`
 		R2Bucket      *string `json:"r2Bucket"`
 		R2Endpoint    *string `json:"r2Endpoint"`
+		R2PublicDomain *string `json:"r2PublicDomain"` // UI field, never used for S3 requests.
 		R2Prefix      *string `json:"r2Prefix"`
 	}
 	if r.ContentLength > 0 {
