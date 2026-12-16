@@ -1,0 +1,9 @@
+services:
+  yupic:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8097:8097"
+    env_file: .env
+    volumes:
+      - ./data:/app/data
