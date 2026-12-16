@@ -1,1 +1,6 @@
-module.exports={plugins:{tailwindcss:{content:['./App.vue']},autoprefixer:{}}}
+module.exports = {
+  plugins: {
+    tailwindcss: { content: ['./App.vue', './components/**/*.vue'] },
+    autoprefixer: {},
+  },
+}

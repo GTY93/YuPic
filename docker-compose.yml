@@ -2,8 +2,17 @@ services:
   yupic:
     build: .
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8097:8097"
+    # Host networking is intentional on Linux/Baota: host Nginx connects to
+    # 127.0.0.1:8097 and the app sees a real loopback peer, so
+    # YP_TRUSTED_PROXIES=127.0.0.1,::1 works. With bridge port mapping the peer
+    # would be the Docker gateway (e.g. 172.17.0.1), silently breaking real IP
+    # and HTTPS detection.
+    network_mode: host
+    environment:
+      # Bind loopback only; Nginx terminates TLS and proxies to this address.
+      YP_ADDR: ${YP_ADDR:-127.0.0.1:8097}
+      YP_TRUSTED_PROXIES: ${YP_TRUSTED_PROXIES:-127.0.0.1,::1}
+      YP_TRUST_CLOUDFLARE: ${YP_TRUST_CLOUDFLARE:-0}
     env_file: .env
     volumes:
       - ./data:/app/data
