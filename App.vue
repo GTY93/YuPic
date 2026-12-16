@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
-import { Moon, Sun, LogOut, ArrowLeft, ShieldCheck, ExternalLink } from 'lucide-vue-next'
+import { Moon, Sun, LogOut, ArrowLeft, UserRound } from 'lucide-vue-next'
 import { api, errorMessage, type SiteConfig, type Session } from './lib/api'
 import { applyTheme, initTheme, readThemePref, toggleTheme } from './lib/theme'
 import FrontUpload from './components/FrontUpload.vue'
@@ -123,10 +123,10 @@ onBeforeUnmount(() => {
           <Moon v-else :size="19" />
         </button>
         <template v-if="route === 'front'">
-          <a class="ghost-link" href="#/admin">
-            <ShieldCheck :size="17" />
-            <span>管理入口</span>
-            <ExternalLink :size="14" />
+          <a class="icon-btn admin-entry" href="#/admin"
+             :title="session.admin ? '进入后台' : '管理员登录'"
+             :aria-label="session.admin ? '进入后台' : '管理员登录'">
+            <UserRound :size="19" aria-hidden="true" />
           </a>
         </template>
         <template v-else>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Eye, EyeOff, User, LockKeyhole, Loader2, ArrowLeft, ShieldCheck } from 'lucide-vue-next'
+import { Eye, EyeOff, User, LockKeyhole, Loader2, ShieldCheck } from 'lucide-vue-next'
 import { api, errorMessage, type SiteConfig } from '../lib/api'
 
 const props = defineProps<{
@@ -46,19 +46,19 @@ async function submit() {
         <img src="/icons/YuPic-1024.png" alt="YuPic" width="76" height="76" />
       </div>
       <h1>管理员登录</h1>
-      <p class="login-sub">{{ site.siteName }} · {{ site.siteSubtitle }} 后台管理</p>
+      <p class="login-sub">{{ site.siteName }} · {{ site.siteSubtitle }}</p>
 
       <form class="login-form" autocomplete="on" @submit.prevent="submit">
         <label class="field-label" for="login-user">用户名</label>
         <div class="input-wrap">
           <User :size="17" class="input-icon" />
           <input
-            id="login-user"
+            id="login-user" class="input"
             v-model="username"
             type="text"
             name="username"
             autocomplete="username"
-            placeholder="请输入管理员用户名"
+            placeholder="请输入用户名"
             maxlength="32"
             required
           />
@@ -68,7 +68,7 @@ async function submit() {
         <div class="input-wrap">
           <LockKeyhole :size="17" class="input-icon" />
           <input
-            id="login-pass"
+            id="login-pass" class="input with-action"
             v-model="password"
             :type="showPassword ? 'text' : 'password'"
             name="password"
@@ -103,9 +103,6 @@ async function submit() {
         </button>
       </form>
 
-      <a class="back-link" href="#/">
-        <ArrowLeft :size="15" />返回前台
-      </a>
     </section>
   </main>
 </template>

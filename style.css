@@ -2851,3 +2851,30 @@ textarea.input {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* YuPic login and header */
+.header-tools .admin-entry { text-decoration:none; }
+.admin-entry:focus-visible, .login-form .input-action:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+.login-page .login-card { width:min(398px,100%);padding:30px clamp(20px,5vw,32px) 32px; }
+.login-brand img { width:58px;height:58px;border-radius:16px;margin:0 auto 14px;display:block; }
+.login-card .login-sub { margin:4px 0 12px; }
+.login-form .input-wrap { width:100%;min-width:0; }
+.login-form .input-wrap input.input {
+  box-sizing:border-box; min-width:0; height:46px; font-size:16px;
+  padding-inline:42px 14px; background:var(--surface-2);caret-color:var(--accent);
+}
+.login-form .input-wrap input.with-action { padding-right:50px; }
+.login-form .input-icon { left:14px;z-index:1; }
+.login-form .input-action { width:42px;height:42px;right:2px; }
+.login-form .input-action:hover {background:transparent;}
+.login-form .input::placeholder {color:var(--muted);opacity:.85;font-size:14px;}
+.login-form input::-ms-reveal { display:none; }
+.login-form .input:-webkit-autofill {
+  -webkit-text-fill-color:var(--ink);
+  -webkit-box-shadow:0 0 0 1000px var(--surface-2) inset;
+}
+.login-form .input:focus { border-color:var(--accent); }
+.login-form .check-row input {margin:0;}
+.login-form .login-submit { border-radius:11px; }
