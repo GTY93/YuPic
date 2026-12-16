@@ -16,8 +16,8 @@ RUN CGO_ENABLED=1 go build -buildvcs=false -o /yp .
 FROM debian:bookworm-slim
 WORKDIR /app
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates libvips-tools \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends ca-certificates libvips-tools webp libjpeg-turbo-progs \
+ && cwebp -version && command -v jpegtran && rm -rf /var/lib/apt/lists/*
 COPY --from=build /yp /app/yupic
 RUN mkdir data && chown 1000:1000 data
 USER 1000:1000
