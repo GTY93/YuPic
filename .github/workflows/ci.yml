@@ -30,16 +30,25 @@ jobs:
             -e YP_UPLOAD="$(openssl rand -hex 24)" \
             yupic:test
 
+      - name: Wait for startup
+        run: sleep 10
+
       - name: Health check
         run: |
-          curl --fail --retry 15 \
-            --retry-delay 2 \
-            --retry-connrefused \
+          curl --fail --show-error \
+            --retry 20 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            --connect-timeout 3 \
+            --max-time 5 \
             http://127.0.0.1:8097/api/health
 
-      - name: Container logs
-        if: failure()
-        run: docker logs yupic-test
+      - name: Container diagnostics
+        if: always()
+        run: |
+          docker ps -a
+          docker inspect --format='{{json .State}}' yupic-test
+          docker logs yupic-test
 
       - name: Cleanup
         if: always()
