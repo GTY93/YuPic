@@ -215,7 +215,7 @@ def test_main():
         base = srv.base
         try:
             h = requests.get(base + "/api/health").json()
-            assert h["ok"] and h["version"] == "1.0.0-alpha.2", h
+            assert h["ok"] and h["version"] == "1.0.0-alpha.2.1", h
             site = requests.get(base + "/api/site").json()
             assert site["publicUpload"] is True and site["maxSizeMB"] == 20 and site["maxFiles"] == 30 and site["maxConcurrency"] == 3
             # Static front and security headers

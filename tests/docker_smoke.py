@@ -46,7 +46,7 @@ def admin_session():
 
 def smoke(state_path):
     h = wait_health()
-    assert h["ok"] and h["version"] == "1.0.0-alpha.2", h
+    assert h["ok"] and h["version"] == "1.0.0-alpha.2.1", h
     admin = admin_session()
 
     # Upload formats that depend on libvips inside the image.
