@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       GORACE: halt_on_error=1
@@ -45,9 +45,22 @@ jobs:
       - name: Install libvips and test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libvips-tools python3-requests python3-pil
+          sudo apt-get install -y --no-install-recommends libvips-tools webp libjpeg-turbo-progs libheif-plugin-libde265 libheif-plugin-aomdec python3-requests python3-pil python3-venv
           vips --version
           vips -l | grep -E "heifload|webpload"
+
+      - name: Check actual HEIC, AVIF and WebP conversion
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cwebp -version
+          for ext in heic avif; do
+            vips copy "tests/fixtures/sample.$ext" "$tmp/$ext.jpg[Q=92,strip]"
+            test -s "$tmp/$ext.jpg"
+          done
+          cwebp -quiet -q 85 -metadata none tests/fixtures/privacy.jpg -o "$tmp/check.webp"
+          test -s "$tmp/check.webp"
 
       - name: Go vet
         run: go vet ./...
@@ -116,6 +129,8 @@ jobs:
                 vips copy "/fixtures/$f" "/tmp/${f}.jpg[Q=80,strip]"
                 test -s "/tmp/${f}.jpg"
               done
+              cwebp -quiet -q 85 -metadata none /fixtures/privacy.jpg -o /tmp/check.webp
+              test -s /tmp/check.webp
               echo "vips decode OK for HEIC/AVIF/WebP/PNG/JPEG"
             '
 
