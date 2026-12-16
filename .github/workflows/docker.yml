@@ -9,19 +9,19 @@ on:
   workflow_dispatch:
     inputs:
       confirm_publish:
-        description: "确认发布 ghcr.io/gty93/yupic:1.0.0-alpha.2（仅当当前 main 提交已通过完整 CI 时生效）"
+        description: "确认发布 ghcr.io/gty93/yupic:1.0.0-alpha.2.1（仅当当前 main 提交已通过完整 CI 时生效）"
         type: boolean
         default: false
 
 permissions: {}
 
 concurrency:
-  group: yupic-publish-alpha2
+  group: yupic-publish-alpha2-1
   cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/gty93/yupic
-  TAG: 1.0.0-alpha.2
+  TAG: 1.0.0-alpha.2.1
 
 jobs:
   verify:
@@ -80,7 +80,7 @@ jobs:
           '
           docker inspect yupic:verify --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -qx 'YP_ADDR=0.0.0.0:8097'
           docker inspect yupic:verify --format 'User={{json .Config.User}} Entrypoint={{json .Config.Entrypoint}} Ports={{json .Config.ExposedPorts}}'
-          test "$TAG" = "1.0.0-alpha.2"
+          test "$TAG" = "1.0.0-alpha.2.1"
 
       - name: Verify container really listens on 8097
         run: |
@@ -115,13 +115,13 @@ jobs:
       - name: Upload verified image artifact
         uses: actions/upload-artifact@v4
         with:
-          name: yupic-alpha2-image
+          name: yupic-alpha2-1-image
           path: /tmp/yupic-image.tar.gz
           retention-days: 1
           if-no-files-found: error
 
   publish:
-    name: Publish fixed Alpha.2 image
+    name: Publish fixed Alpha.2.1 image
     needs: verify
     if: github.ref == 'refs/heads/main' && inputs.confirm_publish == true
     runs-on: ubuntu-latest
@@ -134,7 +134,7 @@ jobs:
       - name: Download verified image
         uses: actions/download-artifact@v4
         with:
-          name: yupic-alpha2-image
+          name: yupic-alpha2-1-image
           path: /tmp
 
       - name: Load verified image
@@ -143,7 +143,7 @@ jobs:
       - name: Login to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Refuse to overwrite an existing Alpha.2 image
+      - name: Refuse to overwrite an existing Alpha.2.1 image
         run: |
           set -euo pipefail
           if docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
@@ -156,7 +156,7 @@ jobs:
         id: push
         run: |
           set -euo pipefail
-          test "$TAG" = "1.0.0-alpha.2"
+          test "$TAG" = "1.0.0-alpha.2.1"
           docker push "$IMAGE:$TAG"
           digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest.Digest}}' | tr -d '"')
           test -n "$digest"
